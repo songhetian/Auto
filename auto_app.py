@@ -1,29 +1,36 @@
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog, messagebox, simpledialog
 import pandas as pd
 import pyautogui
 import pyperclip
 import time
 import os
 import threading
+import pygetwindow as gw
+import re
+import json
 from PIL import Image, ImageTk, ImageGrab
 
 # 性能优化配置
-pyautogui.PAUSE = 0.02  # 缩短动作间的强制延迟（原默认0.1）
-pyautogui.FAILSAFE = True # 鼠标移动到左上角可强制停止
+pyautogui.PAUSE = 0.05  
+pyautogui.FAILSAFE = True 
+
+CONFIG_FILE = "config_rpa.json"
 
 class AutoSenderApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("自动化营销助手")
-        self.root.geometry("750x500")
+        self.root.title("自动化脚本营销助手 v3.4 (RPA Edition)")
+        self.root.geometry("1200x850")
 
         # 数据变量
         self.excel_path = tk.StringVar()
         self.customer_col = tk.StringVar(value="客户名称")
         self.content_col = tk.StringVar(value="发送消息内容")
         self.status_col = tk.StringVar(value="发送状态")
-        self.selected_img_name = tk.StringVar()
+        
+        # 统一消息功能变量
+        self.use_universal_msg = tk.BooleanVar(value=False)
         self.is_running = False
 
         self.screenshot_dir = "screenshots"
@@ -31,75 +38,136 @@ class AutoSenderApp:
             os.makedirs(self.screenshot_dir)
 
         self.setup_ui()
+        self.load_config() 
         self.refresh_image_list()
 
     def setup_ui(self):
-        # 使用 PanedWindow 分割左右
-        paned = ttk.Panedwindow(self.root, orient=tk.HORIZONTAL)
-        paned.pack(fill=tk.BOTH, expand=True)
+        main_paned = ttk.Panedwindow(self.root, orient=tk.HORIZONTAL)
+        main_paned.pack(fill=tk.BOTH, expand=True)
 
-        # --- 左侧：配置与控制 ---
-        left_frame = ttk.Frame(paned, padding="10")
-        paned.add(left_frame, weight=1)
+        # --- 左侧面板 (配置与日志) ---
+        left_panel = ttk.Frame(main_paned, padding="10")
+        main_paned.add(left_panel, weight=1)
 
-        ttk.Label(left_frame, text="1. 选择数据源 (Excel)", font=('Helvetica', 10, 'bold')).pack(anchor=tk.W, pady=(0,5))
-        file_frame = ttk.Frame(left_frame)
-        file_frame.pack(fill=tk.X, pady=5)
-        ttk.Entry(file_frame, textvariable=self.excel_path).pack(side=tk.LEFT, fill=tk.X, expand=True)
-        ttk.Button(file_frame, text="浏览", command=self.browse_excel).pack(side=tk.RIGHT, padx=5)
+        ttk.Label(left_panel, text="1. 基础配置", font=('Helvetica', 10, 'bold')).pack(anchor=tk.W, pady=(0,5))
+        
+        # Excel 选择
+        f_excel = ttk.Frame(left_panel)
+        f_excel.pack(fill=tk.X, pady=2)
+        ttk.Entry(f_excel, textvariable=self.excel_path).pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ttk.Button(f_excel, text="浏览", command=self.browse_excel).pack(side=tk.RIGHT, padx=2)
 
-        ttk.Label(left_frame, text="2. 配置参数", font=('Helvetica', 10, 'bold')).pack(anchor=tk.W, pady=(10,5))
-        col_frame = ttk.Frame(left_frame)
-        col_frame.pack(fill=tk.X)
+        # 列名配置
+        f_cols = ttk.Frame(left_panel)
+        f_cols.pack(fill=tk.X, pady=5)
+        cols = [("搜索列:", self.customer_col), ("内容列:", self.content_col), ("状态列:", self.status_col)]
+        for lbl, var in cols:
+            row = ttk.Frame(f_cols)
+            row.pack(fill=tk.X, pady=1)
+            ttk.Label(row, text=lbl, width=8).pack(side=tk.LEFT)
+            ttk.Entry(row, textvariable=var).pack(side=tk.LEFT, fill=tk.X, expand=True)
 
-        # 简化列名配置，移除内容列
-        fields = [
-            ("检索列名:", self.customer_col), 
-            ("内容列名:", self.content_col),
-            ("状态回写列:", self.status_col)
-        ]
-        for label, var in fields:
-            f = ttk.Frame(col_frame)
-            f.pack(fill=tk.X, pady=2)
-            ttk.Label(f, text=label, width=12).pack(side=tk.LEFT)
-            ttk.Entry(f, textvariable=var).pack(side=tk.LEFT, fill=tk.X, expand=True)
+        # 统一消息开关与编辑区
+        ttk.Separator(left_panel, orient=tk.HORIZONTAL).pack(fill=tk.X, pady=10)
+        ttk.Checkbutton(left_panel, text="启用统一发送内容 (覆盖 Excel)", variable=self.use_universal_msg, command=self.toggle_universal_msg).pack(anchor=tk.W)
+        
+        self.universal_msg_text = tk.Text(left_panel, height=5, font=('Arial', 10), state=tk.DISABLED, bg="#eee")
+        self.universal_msg_text.pack(fill=tk.X, pady=5)
+        self.universal_msg_text.insert("1.0", "您好！这是统一发送的消息内容。")
 
-        ttk.Label(left_frame, text="3. 执行日志", font=('Helvetica', 10, 'bold')).pack(anchor=tk.W, pady=(15,5))
-        self.log_text = tk.Text(left_frame, height=12, state=tk.DISABLED, bg="#f8f9fa", font=('Consolas', 9))
+        ttk.Label(left_panel, text="2. 执行日志", font=('Helvetica', 10, 'bold')).pack(anchor=tk.W, pady=(15,5))
+        self.log_text = tk.Text(left_panel, height=20, state=tk.DISABLED, bg="#f8f9fa", font=('Consolas', 9))
         self.log_text.pack(fill=tk.BOTH, expand=True)
 
-        self.btn_run = ttk.Button(left_frame, text="🚀 开始自动发送", command=self.start_task_thread)
+        self.btn_run = ttk.Button(left_panel, text="🚀 开始运行 RPA 任务", command=self.start_task_thread)
         self.btn_run.pack(fill=tk.X, pady=10)
 
-        # --- 右侧：截图库 ---
-        right_frame = ttk.Frame(paned, padding="10")
-        paned.add(right_frame, weight=1)
+        # --- 右侧面板 (脚本与截图库) ---
+        right_panel = ttk.Frame(main_paned, padding="10")
+        main_paned.add(right_panel, weight=2)
 
-        ttk.Label(right_frame, text="截图库 (选择搜索目标)", font=('Helvetica', 10, 'bold')).pack(anchor=tk.W)
+        ttk.Label(right_panel, text="3. 自动化脚本编辑器 (已开启自动保存)", font=('Helvetica', 10, 'bold')).pack(anchor=tk.W)
+        
+        helper = ttk.Frame(right_panel)
+        helper.pack(fill=tk.X, pady=5)
+        cmds = [
+            ("模糊找窗", 'FOCUS "千牛"'), ("组合键", 'HOTKEY ctrl, f'), 
+            ("输入搜索", 'INPUT {customer}'), ("输入内容", 'INPUT {content}'),
+            ("回车/Enter", 'PRESS enter'), ("强制等待", 'WAIT 1.0')
+        ]
+        for name, val in cmds:
+            ttk.Button(helper, text=name, width=9, command=lambda v=val: self.insert_script(v)).pack(side=tk.LEFT, padx=1)
 
-        # 截图库工具栏
-        img_tools = ttk.Frame(right_frame)
-        img_tools.pack(fill=tk.X, pady=5)
-        ttk.Button(img_tools, text="立即截图", command=self.start_snipping).pack(side=tk.LEFT, padx=2)
-        ttk.Button(img_tools, text="导入图片", command=self.import_image).pack(side=tk.LEFT, padx=2)
-        ttk.Button(img_tools, text="刷新库", command=self.refresh_image_list).pack(side=tk.LEFT, padx=2)
+        self.script_editor = tk.Text(right_panel, height=22, font=('Consolas', 11), undo=True)
+        self.script_editor.pack(fill=tk.X, pady=5)
+        self.script_editor.bind("<KeyRelease>", lambda e: self.save_config())
 
-        # 图片显示区域（带滚动条）
-        canvas_frame = ttk.Frame(right_frame)
-        canvas_frame.pack(fill=tk.BOTH, expand=True)
+        # 下半部分：截图管理库
+        ttk.Separator(right_panel, orient=tk.HORIZONTAL).pack(fill=tk.X, pady=10)
+        ttk.Label(right_panel, text="4. 截图管理库", font=('Helvetica', 10, 'bold')).pack(anchor=tk.W)
 
-        self.img_listbox = tk.Listbox(canvas_frame, height=10)
-        self.img_listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        lib_frame = ttk.Frame(right_panel)
+        lib_frame.pack(fill=tk.BOTH, expand=True, pady=5)
+
+        lib_left = ttk.Frame(lib_frame)
+        lib_left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        self.img_listbox = tk.Listbox(lib_left, height=8)
+        self.img_listbox.pack(fill=tk.BOTH, expand=True)
         self.img_listbox.bind('<<ListboxSelect>>', self.on_image_select)
 
-        scrollbar = ttk.Scrollbar(canvas_frame, orient=tk.VERTICAL, command=self.img_listbox.yview)
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        self.img_listbox.config(yscrollcommand=scrollbar.set)
+        btn_bar = ttk.Frame(lib_left)
+        btn_bar.pack(fill=tk.X, pady=5)
+        ttk.Button(btn_bar, text="立即截图", command=self.start_snipping).pack(side=tk.LEFT, padx=1)
+        ttk.Button(btn_bar, text="刷新库", command=self.refresh_image_list).pack(side=tk.LEFT, padx=1)
+        ttk.Button(btn_bar, text="插入指令", command=self.insert_img_cmd).pack(side=tk.LEFT, padx=1)
+        ttk.Button(btn_bar, text="重命名", command=self.rename_image).pack(side=tk.LEFT, padx=1)
+        ttk.Button(btn_bar, text="删除图片", command=self.delete_image).pack(side=tk.LEFT, padx=1)
 
-        self.preview_label = ttk.Label(right_frame, text="图片预览")
-        self.preview_label.pack(pady=10)
+        self.preview_frame = ttk.LabelFrame(lib_frame, text="图片预览", padding=5)
+        self.preview_frame.pack(side=tk.RIGHT, padx=(10, 0), fill=tk.BOTH)
+        self.preview_label = ttk.Label(self.preview_frame, text="未选择图片", width=35, anchor="center")
+        self.preview_label.pack(fill=tk.BOTH, expand=True)
 
-    # --- 逻辑功能 ---
+    # --- 配置持久化 ---
+    def save_config(self):
+        config = {
+            "excel_path": self.excel_path.get(),
+            "customer_col": self.customer_col.get(),
+            "content_col": self.content_col.get(),
+            "status_col": self.status_col.get(),
+            "use_universal": self.use_universal_msg.get(),
+            "universal_msg": self.universal_msg_text.get("1.0", tk.END).strip(),
+            "script": self.script_editor.get("1.0", tk.END).strip()
+        }
+        try:
+            with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+                json.dump(config, f, ensure_ascii=False, indent=4)
+        except: pass
+
+    def load_config(self):
+        if os.path.exists(CONFIG_FILE):
+            try:
+                with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+                    config = json.load(f)
+                    self.excel_path.set(config.get("excel_path", ""))
+                    self.customer_col.set(config.get("customer_col", "客户名称"))
+                    self.content_col.set(config.get("content_col", "发送消息内容"))
+                    self.status_col.set(config.get("status_col", "发送状态"))
+                    self.use_universal_msg.set(config.get("use_universal", False))
+                    self.universal_msg_text.delete("1.0", tk.END)
+                    self.universal_msg_text.insert("1.0", config.get("universal_msg", "您好！这是统一消息内容。"))
+                    self.script_editor.delete("1.0", tk.END)
+                    self.script_editor.insert("1.0", config.get("script", "# 默认脚本内容..."))
+                    self.toggle_universal_msg()
+            except: pass
+
+    def toggle_universal_msg(self):
+        if self.use_universal_msg.get():
+            self.universal_msg_text.config(state=tk.NORMAL, bg="white")
+        else:
+            self.universal_msg_text.config(state=tk.DISABLED, bg="#eee")
+        self.save_config()
 
     def log(self, message):
         self.log_text.config(state=tk.NORMAL)
@@ -109,211 +177,156 @@ class AutoSenderApp:
 
     def browse_excel(self):
         path = filedialog.askopenfilename(filetypes=[("Excel files", "*.xlsx *.xls")])
-        if path:
-            self.excel_path.set(path)
-            self.log(f"已加载 Excel: {os.path.basename(path)}")
+        if path: self.excel_path.set(path); self.save_config()
+
+    def insert_script(self, text):
+        self.script_editor.insert(tk.INSERT, text + "\n"); self.save_config()
 
     def refresh_image_list(self):
         self.img_listbox.delete(0, tk.END)
-        for f in os.listdir(self.screenshot_dir):
-            if f.lower().endswith(('.png', '.jpg', '.jpeg')):
-                self.img_listbox.insert(tk.END, f)
+        if os.path.exists(self.screenshot_dir):
+            for f in sorted(os.listdir(self.screenshot_dir)):
+                if f.lower().endswith(('.png', '.jpg', '.jpeg')):
+                    self.img_listbox.insert(tk.END, f)
 
     def on_image_select(self, event):
         selection = self.img_listbox.curselection()
         if selection:
             img_name = self.img_listbox.get(selection[0])
-            self.selected_img_name.set(img_name)
-            self.show_preview(img_name)
+            path = os.path.join(self.screenshot_dir, img_name)
+            try:
+                img = Image.open(path); img.thumbnail((250, 180))
+                photo = ImageTk.PhotoImage(img)
+                self.preview_label.config(image=photo, text=""); self.preview_label.image = photo
+            except: self.preview_label.config(image='', text="不支持预览")
 
-    def show_preview(self, img_name):
-        path = os.path.join(self.screenshot_dir, img_name)
-        img = Image.open(path)
-        img.thumbnail((250, 200))
-        photo = ImageTk.PhotoImage(img)
-        self.preview_label.config(image=photo, text="")
-        self.preview_label.image = photo
+    def insert_img_cmd(self):
+        selection = self.img_listbox.curselection()
+        if selection: self.insert_script(f'CLICK_IMG "{self.img_listbox.get(selection[0])}"')
 
-    def import_image(self):
-        path = filedialog.askopenfilename(filetypes=[("Image files", "*.png *.jpg *.jpeg")])
-        if path:
-            ext = os.path.splitext(path)[1]
-            new_name = f"imported_{int(time.time())}{ext}"
-            new_path = os.path.join(self.screenshot_dir, new_name)
-            Image.open(path).save(new_path)
+    def rename_image(self):
+        selection = self.img_listbox.curselection()
+        if not selection: return
+        old_name = self.img_listbox.get(selection[0])
+        new_name = simpledialog.askstring("重命名", "新文件名:", initialvalue=old_name)
+        if new_name:
+            if not new_name.lower().endswith(('.png', '.jpg', '.jpeg')): new_name += ".png"
+            os.rename(os.path.join(self.screenshot_dir, old_name), os.path.join(self.screenshot_dir, new_name))
             self.refresh_image_list()
-            self.log(f"已导入图片: {new_name}")
 
-    # --- 截图工具实现 ---
+    def delete_image(self):
+        selection = self.img_listbox.curselection()
+        if selection and messagebox.askyesno("确认", "确定删除该图片吗？"):
+            os.remove(os.path.join(self.screenshot_dir, self.img_listbox.get(selection[0])))
+            self.refresh_image_list(); self.preview_label.config(image='', text="未选择图片")
+
     def start_snipping(self):
-        self.root.withdraw() # 隐藏主窗口
-        time.sleep(0.3)
-
-        snipper = SnippingTool()
-        self.root.wait_window(snipper.top)
-
+        self.root.withdraw(); time.sleep(0.3)
+        snipper = SnippingTool(); self.root.wait_window(snipper.top)
         if snipper.rect:
             x1, y1, x2, y2 = snipper.rect
             img = ImageGrab.grab(bbox=(x1, y1, x2, y2))
-            name = f"snip_{int(time.time())}.png"
+            name = f"ui_{int(time.time())}.png"
             img.save(os.path.join(self.screenshot_dir, name))
             self.refresh_image_list()
-            self.log(f"截图已保存: {name}")
+        self.root.deiconify()
 
-        self.root.deiconify() # 恢复主窗口
-
-    # --- 核心任务执行 ---
+    # --- 执行引擎 ---
     def start_task_thread(self):
         if self.is_running: return
+        if not self.excel_path.get(): messagebox.showwarning("提示", "请选择 Excel 文件"); return
+        self.save_config(); self.is_running = True
+        self.btn_run.config(state=tk.DISABLED, text="🚀 正在运行...")
+        threading.Thread(target=self.run_engine, daemon=True).start()
 
-        # 校验输入
-        if not self.excel_path.get():
-            messagebox.showerror("错误", "请先选择 Excel 文件")
-            return
-        if not self.selected_img_name.get():
-            messagebox.showerror("错误", "请从截图库选择一个搜索目标图片")
-            return
-
-        self.is_running = True
-        self.btn_run.config(state=tk.DISABLED, text="正在运行...")
-        threading.Thread(target=self.run_automation, daemon=True).start()
-
-    def run_automation(self):
+    def run_engine(self):
+        success_count = fail_count = 0
         try:
             df = pd.read_excel(self.excel_path.get())
+            for col in [self.customer_col.get(), self.content_col.get(), self.status_col.get()]:
+                if col in df.columns: df[col] = df[col].astype(str).replace('nan', '')
+            if self.status_col.get() not in df.columns: df[self.status_col.get()] = ""
             
-            # 检查列是否存在
-            if self.customer_col.get() not in df.columns:
-                messagebox.showerror("错误", f"Excel 中找不到客户列: {self.customer_col.get()}")
-                return
-            if self.content_col.get() not in df.columns:
-                messagebox.showerror("错误", f"Excel 中找不到内容列: {self.content_col.get()}")
-                return
-                
-            # 强制转换类型，避免 float64 写入错误
-            df[self.customer_col.get()] = df[self.customer_col.get()].astype(str)
-            df[self.content_col.get()] = df[self.content_col.get()].astype(str)
-            
-            if self.status_col.get() not in df.columns:
-                df[self.status_col.get()] = ""
-            else:
-                df[self.status_col.get()] = df[self.status_col.get()].astype(str)
+            script_lines = self.script_editor.get("1.0", tk.END).splitlines()
+            u_msg = self.universal_msg_text.get("1.0", tk.END).strip()
+            use_u = self.use_universal_msg.get()
 
-            img_path = os.path.join(self.screenshot_dir, self.selected_img_name.get())
-
-            self.log("任务开始，请确保目标窗口已打开。")
-            time.sleep(3) # 给用户切换窗口时间
-
+            self.log("🏁 任务启动...")
             for index, row in df.iterrows():
                 if not self.is_running: break
+                if str(row[self.status_col.get()]) == "成功": continue
+                customer, content = str(row[self.customer_col.get()]), (u_msg if use_u else str(row[self.content_col.get()]))
+                if not customer or customer.lower() == 'nan': continue
                 
-                status_val = str(row[self.status_col.get()]).strip()
-                if status_val == "成功": continue
-
-                customer = str(row[self.customer_col.get()]).strip()
-                current_msg = str(row[self.content_col.get()]).strip()
-                
-                if not customer or customer == 'nan': continue
-                if not current_msg or current_msg == 'nan':
-                    self.log(f"⚠️ 跳过 {customer}: 消息内容为空")
-                    continue
-
+                self.log(f"▶️ [{index+1}] 正在处理: {customer}")
                 try:
-                    self.log(f"正在处理: {customer}")
-
-                    # 1. 定位搜索框 (灰度匹配提速)
-                    loc = pyautogui.locateCenterOnScreen(img_path, confidence=0.7, grayscale=True)
-                    if loc:
-                        pyautogui.click(loc)
-                    else:
-                        pyautogui.hotkey('ctrl', 'f')
-
-                    time.sleep(0.3) # 缩短等待
-
-                    # 2. 清空并输入
-                    pyautogui.hotkey('ctrl', 'a')
-                    pyautogui.press('backspace')
-
-                    pyperclip.copy(customer)
-                    pyautogui.hotkey('ctrl', 'v')
-                    time.sleep(0.8) # 千牛搜索通常 0.8s 足够出结果
-
-                    # 3. 选中结果并激活
-                    pyautogui.press('enter')
-                    time.sleep(0.6) # 窗口切换等待
-
-                    # 4. 再次回车
-                    pyautogui.press('enter')
-                    time.sleep(0.2)
-
-                    # 5. 发送内容
-                    pyperclip.copy(current_msg)
-                    pyautogui.hotkey('ctrl', 'v')
-                    time.sleep(0.2)
-                    pyautogui.press('enter')
-
-                    df.at[index, self.status_col.get()] = "成功"
-                    self.log(f"✅ {customer} 发送成功")
-
+                    self.execute_script(script_lines, customer, content)
+                    df.at[index, self.status_col.get()] = "成功"; success_count += 1
                 except Exception as e:
-                    self.log(f"❌ {customer} 失败: {str(e)}")
-                    df.at[index, self.status_col.get()] = f"失败: {str(e)}"
-
-                # 实时保存（处理权限被占用的情况）
-                try:
-                    df.to_excel(self.excel_path.get(), index=False)
-                except PermissionError:
-                    self.log("⚠️ 无法保存 Excel！请关闭正在运行的 Excel/WPS 软件后再试。")
-                except Exception as save_err:
-                    self.log(f"保存失败: {str(save_err)}")
+                    self.log(f"❌ 出错: {e}"); df.at[index, self.status_col.get()] = f"失败: {e}"; fail_count += 1
                 
-                time.sleep(0.5) 
+                try: df.to_excel(self.excel_path.get(), index=False)
+                except: pass
 
-            self.log("--- 任务全部完成 ---")
-            messagebox.showinfo("任务完成", "恭喜！所有客户的消息已发送完毕。")
+            self.log(f"🏁 任务总结。成功: {success_count}, 失败: {fail_count}")
+            messagebox.showinfo("任务完成", f"执行完毕！\n\n成功: {success_count} 个\n失败: {fail_count} 个")
         except Exception as e:
-            self.log(f"系统错误: {str(e)}")
+            self.log(f"致命错误: {e}"); messagebox.showerror("错误", f"程序异常终止: {e}")
         finally:
-            self.is_running = False
-            self.btn_run.config(state=tk.NORMAL, text="开始自动发送")
+            self.is_running = False; self.btn_run.config(state=tk.NORMAL, text="🚀 开始运行 RPA 任务")
 
-# --- 辅助类：透明截图遮罩 ---
+    def execute_script(self, lines, customer, content):
+        for line in lines:
+            line = line.strip()
+            if not line or line.startswith("#"): continue
+            line = line.replace("{customer}", customer).replace("{content}", content)
+            
+            parts = line.split(maxsplit=1)
+            cmd = parts[0].upper()
+            args = (parts[1] if len(parts) > 1 else "").strip('"\'')
+
+            if cmd == "FOCUS":
+                pattern = args
+                target_win = None
+                all_titles = []
+                for win in gw.getAllWindows():
+                    if not win.title: continue
+                    all_titles.append(win.title)
+                    if re.search(pattern, win.title, re.IGNORECASE):
+                        target_win = win; break
+                
+                if target_win:
+                    if target_win.isMinimized: target_win.restore()
+                    target_win.activate(); time.sleep(0.4)
+                else:
+                    self.log(f"    ⚠️ 未找到标题匹配 '{pattern}' 的窗口")
+                    self.log(f"    (当前可见窗口前5个: {all_titles[:5]})")
+            
+            elif cmd == "WAIT" or cmd == "DELAY": time.sleep(float(args))
+            elif cmd == "HOTKEY": pyautogui.hotkey(*[k.strip() for k in args.split(',')])
+            elif cmd == "PRESS": pyautogui.press(args)
+            elif cmd == "INPUT": pyperclip.copy(args); pyautogui.hotkey('ctrl', 'v')
+            elif cmd == "CLICK": 
+                c = [i.strip() for i in args.split(',')]; pyautogui.click(int(c[0]), int(c[1]))
+            elif cmd == "CLICK_IMG":
+                path = os.path.join(self.screenshot_dir, args); loc = None
+                for _ in range(3):
+                    loc = pyautogui.locateCenterOnScreen(path, confidence=0.8); 
+                    if loc: break
+                    time.sleep(0.5)
+                if loc: pyautogui.click(loc)
+                else: raise Exception(f"找不到图: {args}")
+
 class SnippingTool:
     def __init__(self):
         self.top = tk.Toplevel()
-        self.top.attributes("-alpha", 0.3) # 透明度
-        self.top.attributes("-fullscreen", True)
-        self.top.attributes("-topmost", True)
-        self.top.config(cursor="cross")
-
-        self.canvas = tk.Canvas(self.top, cursor="cross", bg="grey")
-        self.canvas.pack(fill=tk.BOTH, expand=True)
-
+        self.top.attributes("-alpha", 0.3, "-fullscreen", True, "-topmost", True)
+        self.canvas = tk.Canvas(self.top, cursor="cross", bg="grey"); self.canvas.pack(fill=tk.BOTH, expand=True)
         self.rect = None
-        self.start_x = None
-        self.start_y = None
-        self.current_rect = None
-
-        self.canvas.bind("<ButtonPress-1>", self.on_press)
-        self.canvas.bind("<B1-Motion>", self.on_drag)
-        self.canvas.bind("<ButtonRelease-1>", self.on_release)
-        self.top.bind("<Escape>", lambda e: self.top.destroy())
-
-    def on_press(self, event):
-        self.start_x = event.x
-        self.start_y = event.y
-        self.current_rect = self.canvas.create_rectangle(self.start_x, self.start_y, 1, 1, outline='red', width=2)
-
-    def on_drag(self, event):
-        self.canvas.coords(self.current_rect, self.start_x, self.start_y, event.x, event.y)
-
-    def on_release(self, event):
-        end_x, end_y = event.x, event.y
-        self.rect = (min(self.start_x, end_x), min(self.start_y, end_y),
-                     max(self.start_x, end_x), max(self.start_y, end_y))
-        self.top.destroy()
+        self.canvas.bind("<ButtonPress-1>", self.on_press); self.canvas.bind("<B1-Motion>", self.on_drag); self.canvas.bind("<ButtonRelease-1>", self.on_release)
+    def on_press(self, e): self.sx, self.sy = e.x, e.y; self.curr = self.canvas.create_rectangle(e.x, e.y, e.x, e.y, outline='red', width=2)
+    def on_drag(self, e): self.canvas.coords(self.curr, self.sx, self.sy, e.x, e.y)
+    def on_release(self, e): self.rect = (min(self.sx, e.x), min(self.sy, e.y), max(self.sx, e.x), max(self.sy, e.y)); self.top.destroy()
 
 if __name__ == "__main__":
-    root = tk.Tk()
-    app = AutoSenderApp(root)
-    root.mainloop()
+    root = tk.Tk(); app = AutoSenderApp(root); root.mainloop()

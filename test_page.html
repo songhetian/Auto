@@ -2,74 +2,145 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <title>模拟聊天客户端测试页面</title>
+    <title>模拟千牛工作台 - 测试页面</title>
     <style>
-        body { font-family: sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; background: #f0f2f5; }
-        .container { width: 600px; height: 500px; background: white; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); display: flex; overflow: hidden; }
-        .sidebar { width: 200px; border-right: 1px solid #ddd; display: flex; flex-direction: column; background: #f8f9fa; }
-        .search-area { padding: 15px; border-bottom: 1px solid #eee; }
-        #search-input { width: 100%; padding: 8px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; outline: none; }
-        #search-input:focus { border-color: #007bff; }
-        .chat-area { flex: 1; display: flex; flex-direction: column; }
-        .chat-header { padding: 15px; border-bottom: 1px solid #eee; font-weight: bold; }
-        .chat-messages { flex: 1; padding: 15px; overflow-y: auto; background: #fff; }
-        .chat-input-area { padding: 15px; border-top: 1px solid #eee; display: flex; }
-        #msg-input { flex: 1; padding: 8px; border: 1px solid #ccc; border-radius: 4px; outline: none; }
-        .msg { margin-bottom: 10px; padding: 8px 12px; border-radius: 15px; max-width: 80%; }
-        .sent { background: #dcf8c6; align-self: flex-end; margin-left: auto; }
-        .received { background: #ebebeb; }
+        body { margin: 0; font-family: "Microsoft YaHei", sans-serif; background: #f0f2f5; display: flex; height: 100vh; overflow: hidden; }
+        
+        /* 左侧导航栏 */
+        .sidebar { width: 60px; background: #2b2e3b; color: white; display: flex; flex-direction: column; align-items: center; padding-top: 20px; }
+        .sidebar-item { width: 40px; height: 40px; background: #444; margin-bottom: 15px; border-radius: 4px; cursor: pointer; }
+        .sidebar-item.active { background: #0084ff; }
+
+        /* 中间联系人列表 */
+        .contact-list { width: 250px; background: white; border-right: 1px solid #ddd; display: flex; flex-direction: column; }
+        .search-container { padding: 15px; border-bottom: 1px solid #eee; background: #fafafa; }
+        #search-input { 
+            width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; outline: none; box-sizing: border-box;
+        }
+        #search-input:focus { border-color: #0084ff; box-shadow: 0 0 3px rgba(0,132,255,0.3); }
+        
+        .list-items { flex: 1; overflow-y: auto; }
+        .item { padding: 12px 15px; border-bottom: 1px solid #f5f5f5; cursor: pointer; font-size: 14px; }
+        .item:hover { background: #f0f7ff; }
+        .item.selected { background: #e6f7ff; border-left: 3px solid #0084ff; }
+
+        /* 右侧聊天区域 */
+        .chat-area { flex: 1; display: flex; flex-direction: column; background: #f9f9f9; }
+        .chat-header { height: 50px; line-height: 50px; padding: 0 20px; background: white; border-bottom: 1px solid #ddd; font-weight: bold; }
+        .chat-messages { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+        
+        .msg { max-width: 70%; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 1.5; }
+        .msg.received { align-self: flex-start; background: white; border: 1px solid #eee; }
+        .msg.sent { align-self: flex-end; background: #95ec69; color: #000; }
+
+        .chat-input-area { height: 150px; background: white; border-top: 1px solid #ddd; padding: 10px; display: flex; flex-direction: column; }
+        #message-input { flex: 1; border: none; outline: none; resize: none; font-size: 14px; padding: 5px; }
+        .input-footer { display: flex; justify-content: flex-end; padding-top: 5px; }
+        #send-btn { padding: 5px 20px; background: #0084ff; color: white; border: none; border-radius: 3px; cursor: pointer; }
+        #send-btn:hover { background: #0073e6; }
+
+        .tip { color: #999; font-size: 12px; margin-top: 5px; }
     </style>
 </head>
 <body>
-    <div class="container">
-        <div class="sidebar">
-            <div class="search-area">
-                <input type="text" id="search-input" placeholder="搜索顾客名...">
-            </div>
-            <div id="contact-list" style="padding: 10px; color: #666; font-size: 14px;">
-                输入后按回车搜索...
-            </div>
+
+    <!-- 1. 模拟导航 -->
+    <div class="sidebar">
+        <div class="sidebar-item active"></div>
+        <div class="sidebar-item"></div>
+        <div class="sidebar-item"></div>
+    </div>
+
+    <!-- 2. 联系人与搜索 -->
+    <div class="contact-list">
+        <div class="search-container">
+            <input type="text" id="search-input" placeholder="搜索联系人 (Ctrl+F)" autocomplete="off">
+            <div class="tip">提示：脚本输入完请按 Enter</div>
         </div>
-        <div class="chat-area">
-            <div class="chat-header" id="current-customer">未选择顾客</div>
-            <div class="chat-messages" id="messages">
-                <div class="msg received">请在左侧搜索并选择顾客开始聊天</div>
-            </div>
-            <div class="chat-input-area">
-                <input type="text" id="msg-input" placeholder="输入消息内容..." disabled>
+        <div class="list-items" id="items">
+            <div class="item">张三 (测试)</div>
+            <div class="item">李四 (测试)</div>
+            <div class="item">王五 (测试)</div>
+        </div>
+    </div>
+
+    <!-- 3. 聊天主界面 -->
+    <div class="chat-area">
+        <div class="chat-header" id="current-user">请选择联系人</div>
+        <div class="chat-messages" id="messages">
+            <div class="msg received">您好！请问有什么可以帮您的？</div>
+        </div>
+        <div class="chat-input-area">
+            <textarea id="message-input" placeholder="请输入消息内容..."></textarea>
+            <div class="input-footer">
+                <button id="send-btn">发送(S)</button>
             </div>
         </div>
     </div>
 
     <script>
         const searchInput = document.getElementById('search-input');
-        const msgInput = document.getElementById('msg-input');
-        const customerHeader = document.getElementById('current-customer');
-        const messages = document.getElementById('messages');
+        const messageInput = document.getElementById('message-input');
+        const sendBtn = document.getElementById('send-btn');
+        const msgContainer = document.getElementById('messages');
+        const userHeader = document.getElementById('current-user');
+        const items = document.querySelectorAll('.item');
 
-        // 模拟搜索逻辑
-        searchInput.addEventListener('keypress', function (e) {
-            if (e.key === 'Enter' && this.value.trim() !== "") {
-                const name = this.value.trim();
-                customerHeader.innerText = "正在与 " + name + " 聊天";
-                msgInput.disabled = false;
-                msgInput.focus();
-                messages.innerHTML = `<div class="msg received">你好，我是 ${name}，有什么可以帮您的？</div>`;
-                this.value = ""; // 搜索后自动清空输入框
+        // 监听全局 Ctrl+F 快捷键 (模拟软件行为)
+        window.addEventListener('keydown', (e) => {
+            if (e.ctrlKey && e.key === 'f') {
+                e.preventDefault();
+                searchInput.focus();
+                searchInput.select();
             }
         });
 
-        // 模拟发送逻辑
-        msgInput.addEventListener('keypress', function (e) {
-            if (e.key === 'Enter' && this.value.trim() !== "") {
-                const text = this.value.trim();
-                const div = document.createElement('div');
-                div.className = 'msg sent';
-                div.innerText = text;
-                messages.appendChild(div);
-                this.value = "";
-                messages.scrollTop = messages.scrollHeight;
+        // 搜索框回车：选中第一个搜索到的用户
+        searchInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                const val = searchInput.value.trim();
+                if (val) {
+                    userHeader.innerText = val;
+                    messageInput.focus(); // 自动跳转到输入框
+                    // 清空消息列表模拟新对话
+                    msgContainer.innerHTML = `<div class="msg received">正在与 ${val} 对话...</div>`;
+                }
             }
+        });
+
+        // 发送逻辑
+        function sendMessage() {
+            const content = messageInput.value.trim();
+            if (!content) return;
+
+            const div = document.createElement('div');
+            div.className = 'msg sent';
+            div.innerText = content;
+            msgContainer.appendChild(div);
+            
+            messageInput.value = '';
+            msgContainer.scrollTop = msgContainer.scrollHeight;
+
+            // 模拟反馈
+            console.log('RPA 发送成功:', content);
+        }
+
+        sendBtn.onclick = sendMessage;
+
+        // 模拟 Enter 发送
+        messageInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        });
+
+        // 点击切换联系人
+        items.forEach(item => {
+            item.onclick = () => {
+                userHeader.innerText = item.innerText;
+                messageInput.focus();
+            };
         });
     </script>
 </body>

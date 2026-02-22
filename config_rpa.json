@@ -1,0 +1,9 @@
+{
+    "excel_path": "F:/code/python/tools/auto/test_data.xlsx",
+    "customer_col": "客户名称",
+    "content_col": "发送消息内容",
+    "status_col": "发送状态",
+    "use_universal": false,
+    "universal_msg": "",
+    "script": "FOCUS \"千牛\""
+}
