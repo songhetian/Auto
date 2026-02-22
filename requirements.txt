@@ -3,3 +3,4 @@ openpyxl
 pyautogui
 pyperclip
 opencv-python
+Pillow<12.0

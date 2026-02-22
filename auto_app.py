@@ -20,7 +20,8 @@ class AutoSenderApp:
 
         # 数据变量
         self.excel_path = tk.StringVar()
-        self.customer_col = tk.StringVar(value="检索的列")
+        self.customer_col = tk.StringVar(value="客户名称")
+        self.content_col = tk.StringVar(value="发送消息内容")
         self.status_col = tk.StringVar(value="发送状态")
         self.selected_img_name = tk.StringVar()
         self.is_running = False
@@ -52,20 +53,19 @@ class AutoSenderApp:
         col_frame.pack(fill=tk.X)
 
         # 简化列名配置，移除内容列
-        fields = [("检索列名:", self.customer_col), ("状态回写列:", self.status_col)]
+        fields = [
+            ("检索列名:", self.customer_col), 
+            ("内容列名:", self.content_col),
+            ("状态回写列:", self.status_col)
+        ]
         for label, var in fields:
             f = ttk.Frame(col_frame)
             f.pack(fill=tk.X, pady=2)
             ttk.Label(f, text=label, width=12).pack(side=tk.LEFT)
             ttk.Entry(f, textvariable=var).pack(side=tk.LEFT, fill=tk.X, expand=True)
 
-        ttk.Label(left_frame, text="3. 统一发送的内容", font=('Helvetica', 10, 'bold')).pack(anchor=tk.W, pady=(15,5))
-        self.universal_content = tk.Text(left_frame, height=5, font=('Arial', 10))
-        self.universal_content.pack(fill=tk.X, pady=5)
-        self.universal_content.insert("1.0", "您好！这是统一发送的消息。")
-
-        ttk.Label(left_frame, text="4. 执行日志", font=('Helvetica', 10, 'bold')).pack(anchor=tk.W, pady=(10,5))
-        self.log_text = tk.Text(left_frame, height=10, state=tk.DISABLED, bg="#f8f9fa", font=('Consolas', 9))
+        ttk.Label(left_frame, text="3. 执行日志", font=('Helvetica', 10, 'bold')).pack(anchor=tk.W, pady=(15,5))
+        self.log_text = tk.Text(left_frame, height=12, state=tk.DISABLED, bg="#f8f9fa", font=('Consolas', 9))
         self.log_text.pack(fill=tk.BOTH, expand=True)
 
         self.btn_run = ttk.Button(left_frame, text="🚀 开始自动发送", command=self.start_task_thread)
@@ -180,15 +180,24 @@ class AutoSenderApp:
 
     def run_automation(self):
         try:
-            # 获取统一发送内容
-            msg_content = self.universal_content.get("1.0", tk.END).strip()
-            if not msg_content:
-                messagebox.showerror("错误", "请输入要发送的内容")
-                return
-
             df = pd.read_excel(self.excel_path.get())
+            
+            # 检查列是否存在
+            if self.customer_col.get() not in df.columns:
+                messagebox.showerror("错误", f"Excel 中找不到客户列: {self.customer_col.get()}")
+                return
+            if self.content_col.get() not in df.columns:
+                messagebox.showerror("错误", f"Excel 中找不到内容列: {self.content_col.get()}")
+                return
+                
+            # 强制转换类型，避免 float64 写入错误
+            df[self.customer_col.get()] = df[self.customer_col.get()].astype(str)
+            df[self.content_col.get()] = df[self.content_col.get()].astype(str)
+            
             if self.status_col.get() not in df.columns:
                 df[self.status_col.get()] = ""
+            else:
+                df[self.status_col.get()] = df[self.status_col.get()].astype(str)
 
             img_path = os.path.join(self.screenshot_dir, self.selected_img_name.get())
 
@@ -197,9 +206,17 @@ class AutoSenderApp:
 
             for index, row in df.iterrows():
                 if not self.is_running: break
-                if str(row[self.status_col.get()]) == "成功": continue
+                
+                status_val = str(row[self.status_col.get()]).strip()
+                if status_val == "成功": continue
 
-                customer = str(row[self.customer_col.get()])
+                customer = str(row[self.customer_col.get()]).strip()
+                current_msg = str(row[self.content_col.get()]).strip()
+                
+                if not customer or customer == 'nan': continue
+                if not current_msg or current_msg == 'nan':
+                    self.log(f"⚠️ 跳过 {customer}: 消息内容为空")
+                    continue
 
                 try:
                     self.log(f"正在处理: {customer}")
@@ -230,7 +247,7 @@ class AutoSenderApp:
                     time.sleep(0.2)
 
                     # 5. 发送内容
-                    pyperclip.copy(msg_content)
+                    pyperclip.copy(current_msg)
                     pyautogui.hotkey('ctrl', 'v')
                     time.sleep(0.2)
                     pyautogui.press('enter')
