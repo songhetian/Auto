@@ -13,6 +13,7 @@ def build():
     subprocess.check_call([sys.executable, "-m", "pip", "install"] + dependencies)
 
     # 只排除那些确实非常巨大且不干扰运行的库
+    excludes = ["matplotlib", "scipy", "notebook", "jedi", "IPython", "test", "unittest"]
     
     exclude_args = []
     for mod in excludes:

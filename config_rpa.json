@@ -1,16 +1,16 @@
 {
-    "excel_path": "F:/code/tools/Auto/test_data.xlsx",
+    "excel_path": "D:/code/Auto/test_data.xlsx",
     "customer_col": "客户名称",
     "content_col": "",
     "status_col": "",
     "use_universal": true,
-    "universal_msg": "发的撒发",
+    "universal_msg": "发定位是第三方",
     "presets": {
         "默认脚本": "FOCUS \"千牛\"\nWAIT 0.5\nHOTKEY ctrl, f\nINPUT {customer}\n\nPRESS enter\nWAIT 0.5\n\nINPUT {content}\nPRESS enter\nWAIT 0.3"
     },
     "current_preset": "默认脚本",
     "monitor_unread": true,
-    "unread_img": "ui_1772116337.png",
+    "unread_img": "",
     "confidence": 0.9,
     "script": "FOCUS \"千牛\"\nWAIT 0.5\nHOTKEY ctrl, f\nINPUT {customer}\n\nPRESS enter\nWAIT 0.5\n\nINPUT {content}\nPRESS enter\nWAIT 0.3",
     "auto_minimize": true,
