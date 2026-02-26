@@ -1,7 +1,8 @@
 pandas
-openpyxl
 pyautogui
 pyperclip
-opencv-python
-Pillow<12.0
 pygetwindow
+pillow
+openpyxl
+opencv-python
+pyinstaller
