@@ -13,23 +13,24 @@ def build():
     subprocess.check_call([sys.executable, "-m", "pip", "install"] + dependencies)
 
     # 只排除那些确实非常巨大且不干扰运行的库
-    excludes = ["matplotlib", "scipy", "notebook", "jedi", "IPython", "test", "unittest"]
+    excludes = ["matplotlib", "scipy", "notebook", "jedi", "IPython"]
     
     exclude_args = []
     for mod in excludes:
         exclude_args.extend(["--exclude-module", mod])
 
-    # 3. 执行单文件打包命令
+    # 3. 执行打包命令 (推荐使用 onedir 以获得最佳性能)
     exe_name = "自动化营销助手_RPA"
     cmd = [
         "pyinstaller",
         "--noconsole",
-        "--onefile",    # 确保生成单文件
+        "--onedir",     # 改为目录模式，启动和找图速度更快
         "--clean",
         "--name", exe_name,
+        "--add-data", "screenshots;screenshots", # 自动把图像库打进去
     ] + exclude_args + ["auto_app.py"]
 
-    print(f"Step 2: Re-building ONE-FILE EXE... Fixing 'unittest' error.")
+    print(f"Step 3: Building EXE folder... (Recommended for performance)")
     
     try:
         subprocess.check_call(cmd)
